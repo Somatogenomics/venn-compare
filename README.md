@@ -97,12 +97,14 @@ quarto preview index.qmd
 All p-values use exact tests (no asymptotic approximations).
 
 - **Pairwise overlap:** one-sided Fisher's exact test on the 2 × 2 contingency table `(both, A only, B only, neither)`. The "neither" cell uses the user-specified universe size.
-- **Multi-way intersection:** exact hypergeometric formula
-  $$P(|A_1 \cap \dots \cap A_k| \geq x) = \sum_{j=x}^{\min |A_i|} \binom{N}{j} \prod_{i=1}^{k} \frac{\binom{N-j}{|A_i|-j}}{\binom{N}{|A_i|}}$$
-  computed in log-space with the log-sum-exp trick. (Wang, Zhao & Zhang, *Sci Rep* 2015; doi:10.1038/srep16923.)
+- **Multi-way intersection:** the one-sided probability of an overlap at least as large as observed under independent, fixed-size sampling from a common universe. Starting with the first set, the overlap with each subsequent set follows a hypergeometric distribution conditional on the previous intersection size. The app sums over those intermediate sizes in log space (Wang, Zhao & Zhang, *Sci Rep* 2015; doi:10.1038/srep16923).
 - **Multiple testing:** Benjamini–Hochberg FDR across the relevant family (all pairwise tests, or all degree-≥2 multi-way tests).
 - **Expected intersection size:** $\mathbb{E}[|A_1 \cap \dots \cap A_k|] = N \cdot \prod (|A_i| / N)$.
 - **Fold enrichment:** observed / expected.
+
+**Version 2.0.1 correction:** Recompute Multi-set p-values and their BH-adjusted values from v2.0.0, including results computed with its generated R code. The prior formula could return incorrect p-values and even values above 1. The standalone Pairwise Fisher test did not use that formula.
+
+Run the regression checks with `Rscript tests/test-multiset.R`. If `SuperExactTest` is installed, the tests also compare against it.
 
 Assumptions surfaced in the *About* tab. The "Methods text" generated under *Reproduce* paste-fits a manuscript paragraph.
 
