@@ -32,7 +32,7 @@ v1 was a clean Venn-and-bar viewer for up to 7 sets. v2 turns it into a full set
 | **Methods text + citations**   | —    | ✓    |
 | Custom typography & theme      | —    | ✓    |
 
-### The killer features
+### The important features
 
 1. **Statistical significance.** Every pairwise overlap gets a one-sided Fisher's exact p-value. Every multi-way intersection gets an exact hypergeometric p-value (Wang, Zhao & Zhang, *Sci Rep* 2015). All adjusted with Benjamini–Hochberg. You finally know whether your overlap is "real" or just expected by chance — something Venny / InteractiVenn / jvenn cannot tell you.
 
