@@ -66,22 +66,6 @@ v1 was a clean Venn-and-bar viewer for up to 7 sets. v2 turns it into a full set
 
 ---
 
-## Deployment (unchanged from v1)
-
-The repo's existing GitHub Actions workflow at `.github/workflows/publish.yml` builds and deploys to GitHub Pages on every push to `main`. It already installs `any::shiny`, `any::bslib`, `any::shinylive` — sufficient for v2 (the v2 R code uses `jsonlite` at runtime, which is in the standard WebR distribution and does not need to be added to the build-time installs).
-
-To upgrade an existing deployment:
-
-```bash
-# In your venn-compare repo:
-cp /path/to/v2/index.qmd .
-git add index.qmd
-git commit -m "v2.0.0 — statistics, UpSet, file upload, custom queries, reproducibility"
-git push
-```
-
-GitHub Pages rebuilds automatically. Watch the Actions tab.
-
 ### Local preview
 
 ```bash
