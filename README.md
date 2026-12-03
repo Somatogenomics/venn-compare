@@ -58,7 +58,7 @@ v1 was a clean Venn-and-bar viewer for up to 7 sets. v2 turns it into a full set
 
 ## Architecture
 
-- **One file, no build step.** Everything lives in `index.qmd`. The whole app (UI + server + helpers + plotting + parsers + statistics) is a single `{shinylive-r}` block.
+- The whole app (UI + server + helpers + plotting + parsers + statistics) is a single `{shinylive-r}` block.
 - **Browser-only.** No backend. No telemetry. No CDN beyond Google Fonts.
 - **Statistical engine implemented from scratch in base R** — no dependence on `eulerr`, `UpSetR`, `SuperExactTest`, `VennDiagram`, etc. (Avoids package availability issues in WebR.) Reproducibility tab points users to the proper R packages for publication output.
 - **Plot output:** all four plot modes are custom base-R graphics. Exports to PNG (1600 × 1100, 180 dpi), SVG, and PDF.
