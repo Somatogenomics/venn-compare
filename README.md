@@ -86,6 +86,8 @@ All p-values use exact tests (no asymptotic approximations).
 - **Expected intersection size:** $\mathbb{E}[|A_1 \cap \dots \cap A_k|] = N \cdot \prod (|A_i| / N)$.
 - **Fold enrichment:** observed / expected.
 
+**Version 2.0.2 input validation:** Delimited imports preserve text identifiers such as `001`. A supplied universe is never expanded: a pasted universe must include every input ID, and a supplied size must be a positive whole number at least as large as the input union. Until an invalid background is corrected, p-values and statistical exports are unavailable; plots and descriptive intersections still work. Check earlier results if an upload may have changed IDs or if a supplied background may have been enlarged. Run the app regression tests with `Rscript tests/test-multiset.R`.
+
 **Version 2.0.1 correction:** Recompute Multi-set p-values and their BH-adjusted values from v2.0.0, including results computed with its generated R code. The prior formula could return incorrect p-values and even values above 1. The standalone Pairwise Fisher test did not use that formula.
 
 Run the regression checks with `Rscript tests/test-multiset.R`. If `SuperExactTest` is installed, the tests also compare against it.

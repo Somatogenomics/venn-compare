@@ -37,7 +37,7 @@ INK2    <- "#4a5566"
 PAPER   <- "#fbfaf6"
 ACCENT  <- "#c66b3d"
 
-VC_VERSION <- "2.0.1"
+VC_VERSION <- "2.0.2"
 
 # =====================================================================
 # Helpers — parsing / data prep
@@ -87,7 +87,7 @@ parse_uploaded_file <- function(path, ext, case_handling, trim_ws,
   } else sep
   df <- tryCatch(
     read.table(path, header = has_header, sep = s, quote = "\"",
-               stringsAsFactors = FALSE, comment.char = "",
+               colClasses = "character", comment.char = "",
                fill = TRUE, na.strings = c("", "NA")),
     error = function(e) NULL
   )
@@ -117,6 +117,35 @@ parse_uploaded_file <- function(path, ext, case_handling, trim_ws,
     unique(x)
   })
   sets
+}
+
+# Keep the declared background intact; an inconsistent background cannot be tested.
+resolve_universe <- function(sets, mode, size = NULL, elements = NULL) {
+  all_ids <- unique(as.character(unlist(sets, use.names = FALSE)))
+  if (mode == "union")
+    return(list(elements = sort(all_ids), size = length(all_ids),
+                explicit = FALSE, error = NULL))
+  if (mode == "size") {
+    problem <- NULL
+    if (!is.numeric(size) || length(size) != 1L || !is.finite(size) ||
+        size <= 0 || size != floor(size)) {
+      size <- NA_real_
+      problem <- "Enter a positive whole-number universe size in Data."
+    } else if (size < length(all_ids)) {
+      problem <- sprintf("Universe size %s is smaller than the %d unique input IDs. Correct the size or input sets in Data.",
+                         format(size, scientific = FALSE), length(all_ids))
+    }
+    return(list(elements = NULL, size = size, explicit = TRUE, error = problem))
+  }
+  elements <- unique(as.character(elements))
+  missing <- setdiff(all_ids, elements)
+  problem <- if (!length(elements)) {
+    "Paste a nonempty list of eligible IDs in Data."
+  } else if (length(missing)) {
+    sprintf("%d input ID(s) are missing from the pasted universe (e.g. %s). Check the IDs and correct the sets or background in Data.",
+            length(missing), paste(head(missing, 5L), collapse = ", "))
+  } else NULL
+  list(elements = elements, size = length(elements), explicit = TRUE, error = problem)
 }
 
 # =====================================================================
@@ -923,9 +952,10 @@ ui <- page_navbar(
         plotOutput("pairwise_plot", height = "550px"),
         hr(),
         h6("Pairwise table"),
-        downloadButton("dl_pairwise", "Download (TSV)",
-                       class = "btn-sm btn-outline-secondary"),
-        br(), br(),
+        conditionalPanel("output.universe_valid",
+          downloadButton("dl_pairwise", "Download (TSV)",
+                         class = "btn-sm btn-outline-secondary"),
+          br(), br()),
         tableOutput("pairwise_tbl")
       ),
       nav_panel("Multi-set p-values",
@@ -933,9 +963,10 @@ ui <- page_navbar(
         p(class = "small-muted",
           HTML("For every multi-way intersection, the probability of observing this many shared elements (or more) by chance, given the set sizes and universe. Method: Wang, Zhao &amp; Zhang, <i>Sci. Rep.</i> 2015. Adjustments via Benjamini–Hochberg.")),
         uiOutput("multiset_universe_note"),
-        downloadButton("dl_multiset", "Download (TSV)",
-                       class = "btn-sm btn-outline-secondary"),
-        br(), br(),
+        conditionalPanel("output.universe_valid",
+          downloadButton("dl_multiset", "Download (TSV)",
+                         class = "btn-sm btn-outline-secondary"),
+          br(), br()),
         tableOutput("multiset_tbl")
       ),
       nav_panel("Similarity matrices",
@@ -957,8 +988,9 @@ ui <- page_navbar(
     layout_columns(col_widths = c(7, 5),
       card(card_header("R code to reproduce this analysis"),
            tags$pre(class = "repro", textOutput("repro_code", inline = FALSE)),
-           downloadButton("dl_code", "Download .R", class = "btn-sm btn-outline-secondary"),
-           actionButton("copy_code", "Copy to clipboard", class = "btn-sm btn-outline-secondary"),
+           conditionalPanel("output.universe_valid",
+             downloadButton("dl_code", "Download .R", class = "btn-sm btn-outline-secondary"),
+             actionButton("copy_code", "Copy to clipboard", class = "btn-sm btn-outline-secondary")),
            tags$script(HTML("Shiny.addCustomMessageHandler('copy_code', function(t) { navigator.clipboard.writeText(t); });"))),
       card(card_header("Methods text + citation"),
            h6("Methods (paste into your manuscript):"),
@@ -1081,30 +1113,22 @@ server <- function(input, output, session) {
 
   # ---- Universe ----
   get_universe <- reactive({
-    sets <- get_sets()
     mode <- input$universe_mode
-    if (mode == "union") {
-      list(elements = sort(unique(unlist(sets))),
-           size = length(unique(unlist(sets))),
-           explicit = FALSE)
-    } else if (mode == "size") {
-      n <- input$universe_size_user
-      union_n <- length(unique(unlist(sets)))
-      list(elements = NULL, size = max(n, union_n, na.rm = TRUE),
-           explicit = TRUE)
-    } else {
-      els <- parse_set_text(input$universe_text, input$case_handling, input$trim_ws)
-      union_els <- unique(unlist(sets))
-      els <- unique(c(els, union_els))
-      list(elements = els, size = length(els), explicit = TRUE)
-    }
+    elements <- if (mode == "paste")
+      parse_set_text(input$universe_text, input$case_handling, input$trim_ws)
+    resolve_universe(get_sets(), mode, input$universe_size_user, elements)
   })
+  output$universe_valid <- reactive(is.null(get_universe()$error))
+  outputOptions(output, "universe_valid", suspendWhenHidden = FALSE)
 
   output$universe_warn <- renderUI({
     sets <- get_sets()
     if (!length(sets)) return(NULL)
     u <- get_universe()
-    if (!u$explicit) {
+    if (!is.null(u$error)) {
+      div(class = "universe-warn", icon("triangle-exclamation"), u$error,
+          " P-values are unavailable until this is fixed.")
+    } else if (!u$explicit) {
       div(class = "universe-warn",
           icon("triangle-exclamation"),
           " Using the union (",  u$size, " elements) as universe. ",
@@ -1126,7 +1150,7 @@ server <- function(input, output, session) {
     div(style = "margin-top:12px;",
         span(class = "stat-pill", paste(length(sets), "sets")),
         span(class = "stat-pill", paste(length(unique(unlist(sets))), "elements")),
-        span(class = "stat-pill", paste("universe:", u$size)),
+        span(class = "stat-pill", paste("universe:", if (is.na(u$size)) "not set" else u$size)),
         if (length(sets) >= 2) {
           common <- length(Reduce(intersect, sets))
           span(class = "stat-pill", paste("all-set common:", common))
@@ -1306,8 +1330,8 @@ server <- function(input, output, session) {
     sets <- get_sets()
     if (length(sets) < 2) return("")
     u <- get_universe()
-    sprintf("%d sets · universe = %d · plot type: %s · %s",
-            length(sets), u$size, input$plot_type,
+    sprintf("%d sets · universe = %s · plot type: %s · %s",
+            length(sets), if (is.null(u$error)) u$size else "invalid", input$plot_type,
             format(Sys.time(), "%Y-%m-%d %H:%M"))
   })
 
@@ -1386,6 +1410,10 @@ server <- function(input, output, session) {
     sets <- get_sets()
     if (length(sets) < 1) return()
     u <- get_universe()
+    if (!is.null(u$elements) && !is.null(u$error)) {
+      rv$query_result <- list(error = u$error)
+      return()
+    }
     universe_els <- if (!is.null(u$elements)) u$elements else
       sort(unique(unlist(sets)))
     res <- parse_set_query(input$query_text, sets, universe_els)
@@ -1466,6 +1494,7 @@ server <- function(input, output, session) {
   pairwise_data <- reactive({
     sets <- get_sets(); req(length(sets) >= 2)
     u <- get_universe()
+    req(is.null(u$error))
     P <- pairwise_fisher(sets, u$size)
     C <- pairwise_counts(sets)
     list(P = P, C = C, universe = u$size, sets = sets)
@@ -1473,7 +1502,8 @@ server <- function(input, output, session) {
 
   output$pairwise_universe_note <- renderUI({
     u <- get_universe()
-    div(class = "stat-pill", paste("universe size:", u$size))
+    if (is.null(u$error)) div(class = "stat-pill", paste("universe size:", u$size))
+    else div(class = "universe-warn", u$error)
   })
 
   output$pairwise_plot <- renderPlot({
@@ -1538,6 +1568,7 @@ server <- function(input, output, session) {
   multiset_data <- reactive({
     sets <- get_sets(); req(length(sets) >= 2)
     u <- get_universe()
+    req(is.null(u$error))
     inc <- compute_inclusive_intersections(sets)
     inc <- inc[vapply(inc, function(x) x$n_sets >= 2, logical(1))]
     rows <- lapply(inc, function(x) {
@@ -1562,7 +1593,8 @@ server <- function(input, output, session) {
 
   output$multiset_universe_note <- renderUI({
     u <- get_universe()
-    div(class = "stat-pill", paste("universe size:", u$size))
+    if (is.null(u$error)) div(class = "stat-pill", paste("universe size:", u$size))
+    else div(class = "universe-warn", u$error)
   })
 
   output$multiset_tbl <- renderTable({
@@ -1613,6 +1645,7 @@ server <- function(input, output, session) {
     sets <- get_sets()
     if (!length(sets)) return("Add at least one set in the Data tab.")
     u <- get_universe()
+    if (!is.null(u$error)) return(u$error)
     generate_repro_code(sets, u$size, input$plot_type, input$heatmap_metric %||% "jaccard")
   })
 
@@ -1620,6 +1653,7 @@ server <- function(input, output, session) {
     sets <- get_sets()
     if (!length(sets)) return("")
     u <- get_universe()
+    if (!is.null(u$error)) return("")
     generate_methods_text(sets, u$size,
       source = if (!is.null(input$upload$name))
                  paste0("uploaded file '", input$upload$name, "'")
@@ -1630,6 +1664,7 @@ server <- function(input, output, session) {
     filename = function() "venncompare_analysis.R",
     content = function(file) {
       sets <- get_sets(); u <- get_universe()
+      req(is.null(u$error))
       writeLines(generate_repro_code(sets, u$size, input$plot_type,
                                        input$heatmap_metric %||% "jaccard"),
                  file)
@@ -1637,6 +1672,7 @@ server <- function(input, output, session) {
 
   observeEvent(input$copy_code, {
     sets <- get_sets(); u <- get_universe()
+    req(is.null(u$error))
     txt <- generate_repro_code(sets, u$size, input$plot_type,
                                 input$heatmap_metric %||% "jaccard")
     session$sendCustomMessage("copy_code", txt)
@@ -1659,7 +1695,7 @@ VennCompare compares 2 to 7 lists of identifiers — gene lists from differentia
 
 - **Venn diagrams** for 2–5 sets (ellipses for 5), **UpSet plots** for any number of sets, an intersection bar chart, and a pairwise similarity heatmap (Jaccard or overlap coefficient).
 - **Overlap statistics:** one-sided Fisher's exact test for every pair of sets and an exact hypergeometric test for every multi-set intersection (Wang, Zhao & Zhang 2015), with Benjamini–Hochberg FDR across all tests.
-- **Background universe:** set the size of the population the lists were drawn from (for example, the number of expressed genes). Using the union of the lists as the universe inflates significance; the app warns when you do.
+- **Background universe:** set the size of the population the lists were drawn from (for example, the number of expressed genes). The set union usually omits eligible IDs that are absent from every list, so it is not a substitute for the study-defined background. The app warns when you use it.
 - **Set algebra:** type expressions such as `(A & B) - C` to extract exactly the elements you need.
 - **Input:** paste lists, or upload CSV/TSV in wide or long format, or GMT/GMX gene-set files.
 - **Output:** PNG, SVG and PDF figures; intersection tables; element search; a methods paragraph; R code that reproduces the analysis without VennCompare; session save and load as JSON.

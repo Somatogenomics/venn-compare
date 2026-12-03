@@ -16,8 +16,10 @@ load_assignments <- function(code, targets, env) {
 }
 env <- new.env()
 load_assignments(app, lapply(c("VC_VERSION", "compute_inclusive_intersections",
-                             "pairwise_fisher", "multiset_pvalue", "multiset_expected",
-                             "bh_adjust", "generate_repro_code", "server"), as.name), env)
+                             "pairwise_fisher", "pairwise_counts", "multiset_pvalue", "multiset_expected",
+                             "bh_adjust", "generate_repro_code", "server",
+                             "parse_set_text", "parse_uploaded_file", "resolve_universe"),
+                            as.name), env)
 pvalue <- env$multiset_pvalue
 
 equal <- function(got, expected) {
@@ -102,3 +104,62 @@ stopifnot(pvalue(c(0, 3, 5), 0, 10) == 1, is.na(pvalue(c(4, 3), 5, 10)),
 message("Multi-set regression tests passed",
         if (check_reference) paste0(" (SuperExactTest ", packageVersion("SuperExactTest"), ")")
         else " (optional SuperExactTest comparison skipped)")
+
+
+# CSV and TSV values remain strings in both supported layouts.
+csv <- tempfile(fileext = ".csv")
+writeLines(c("A,B", '"001",1', "1e3,1000", "9007199254740993,9007199254740992", ","), csv)
+wide <- env$parse_uploaded_file(csv, "csv", "asis", TRUE)
+stopifnot(identical(wide$A, c("001", "1e3", "9007199254740993")),
+          identical(wide$B, c("1", "1000", "9007199254740992")),
+          length(intersect(wide$A, wide$B)) == 0L)
+tsv <- tempfile(fileext = ".tsv")
+writeLines(c("id\tgroup", "001\t01", "1\t1", "01\t01", "001\t01"), tsv)
+long <- env$parse_uploaded_file(tsv, "tsv", "asis", TRUE,
+                               id_col = "id", set_col = "group")
+stopifnot(identical(long, list("01" = c("001", "01"), "1" = "1")))
+unlink(c(csv, tsv))
+
+# Test the declared universe and the actual Statistics / Reproduce entry points.
+sets <- list(A = c("a", "b", "x"), B = c("a", "c", "x"))
+u <- env$resolve_universe
+pasted <- u(sets, "paste", elements = letters[1:10])
+stopifnot(pasted$size == 10, identical(pasted$elements, letters[1:10]),
+          grepl("1 input ID", pasted$error, fixed = TRUE),
+          grepl("e.g. x", pasted$error, fixed = TRUE),
+          u(sets, "size", 3)$size == 3,
+          !is.null(u(sets, "size", 3)$error),
+          is.null(u(sets, "size", 4)$error),
+          all(vapply(list(NULL, NA_real_, Inf, 0, -1, 4.5),
+                     function(n) !is.null(u(sets, "size", n)$error), logical(1))),
+          !is.null(u(sets, "paste", elements = character())$error),
+          !u(sets, "union")$explicit, u(sets, "union")$size == 4)
+env$get_sets <- function() sets
+env$input <- list(plot_type = "venn", heatmap_metric = "jaccard")
+env$`%||%` <- function(a, b) if (is.null(a)) b else a
+env$renderText <- function(expr)
+  eval(call("function", as.pairlist(alist()), substitute(expr)), envir = parent.frame())
+env$reactive <- env$renderText
+handlers <- list(as.name("pairwise_data"), as.name("multiset_data"),
+                 quote(output$repro_code), quote(output$methods_text),
+                 quote(output$dl_multiset), quote(output$dl_pairwise), quote(output$dl_code))
+bad <- function(expr) inherits(tryCatch(force(expr), error = identity), "error")
+out <- tempfile()
+for (background in list(pasted, u(sets, "size", 3))) {
+  env$get_universe <- function() background
+  load_assignments(as.list(body(env$server))[-1L], handlers, env)
+  stopifnot(bad(env$pairwise_data()), bad(env$multiset_data()),
+            bad(env$output$dl_pairwise(out)), bad(env$output$dl_multiset(out)),
+            bad(env$output$dl_code(out)), !file.exists(out),
+            identical(env$output$repro_code(), background$error),
+            identical(env$output$methods_text(), ""))
+}
+env$get_universe <- function() u(sets, "paste", elements = c(letters[1:10], "x", "x"))
+load_assignments(as.list(body(env$server))[-1L], handlers, env)
+equal(env$multiset_data()$P, 5/33)
+env$output$dl_code(out)
+export <- new.env()
+sys.source(out, envir = export)
+equal(export$p_multi, 5/33)
+unlink(out)
+message("Input regression tests passed")
